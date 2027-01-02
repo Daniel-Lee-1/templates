@@ -133,7 +133,7 @@ checks:
     since: 1.2.1
     until: 1.2.1
     scenarios: *public
-    description: The initializer runs QSCS 4.3.74 with telemetry off, the chart default, on new and upgraded releases.
+    description: The initializer runs QSCS 4.3.75 with telemetry off, the chart default, on new and upgraded releases.
     exec:
       workload: "{release}-qscs"
       container: qscs
@@ -144,7 +144,7 @@ checks:
         set -eu
         qscs enrollment status | grep -q '"monitoring_enabled":false'
         qscs --version
-    expect: {exitCode: 0, stdout: '^QSCSCore QSCS-4\.3\.74$'}
+    expect: {exitCode: 0, stdout: '^QSCSCore QSCS-4\.3\.75$'}
   - id: local-issuer
     since: 1.1.0
     scenarios: '^install [^ ]+$'

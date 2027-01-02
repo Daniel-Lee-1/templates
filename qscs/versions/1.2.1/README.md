@@ -82,7 +82,7 @@ originRoutes:
 ### Image and resources
 
 ```yaml
-image: docker.io/spooksystems/qscs:4.3.74@sha256:1c7d22a16c294fd9619f2592a66647c035f783e8bd4d7b95e3e4f01ea625678e # pinned by tag and digest
+image: docker.io/spooksystems/qscs:4.3.75@sha256:a707946425ad9df0726f53a1bdb0d6042b6a30a7024aeeb145390ad66be5147c # pinned by tag and digest
 resources:
   cpu: 500m # per node
   memory: 512Mi # per node; size for response sizes and cached state
@@ -128,6 +128,8 @@ cpln workload exec {release}-qscs --gvc {gvc} --location {initialLocation} --rep
 ```
 
 `{frontend-host}` is the hostname of the public URL (the entry under `Origins` in `qscs status`). List readers with `qscs instant-auth user list {frontend-host}`. Signed-in readers change their password or sign out at `/.qscs/instant-auth/`. Restrict direct access to the origin so visitors cannot go around the sign-in. Two-factor sign-in and path-level rules: [InstantAuth setup](https://spooksystems.io/documentation/instantauth/).
+
+For outage protection, open each search URL with the origin online after upgrading. Any signed-in reader of the same gate can reuse the exact result if QSCS verifies it matches a request without credentials. Personalised results stay private.
 
 ### Behavior
 

@@ -332,7 +332,7 @@ rules:
   mirrors: qscs.validate
 - rule: >-
     !(self.localEnrollment || self.instantAuth || self.identityGate || self.allowPrivateBackend != '') ||
-    self.image.endsWith('@sha256:3626fbf1d26ddbab210c522660d3503fc89bdf3e088f5647a41c1a18008f8f9b')
+    self.image.endsWith('@sha256:1c7d22a16c294fd9619f2592a66647c035f783e8bd4d7b95e3e4f01ea625678e')
   message: Keep the pinned QSCS image digest for local enrollment, sign-in or private backend settings.
   paths: [image]
   mirrors: qscs.validate

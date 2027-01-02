@@ -1,5 +1,5 @@
 # ─── Image and resources ──────────────────────────────────────────────────────
-image: docker.io/spooksystems/qscs:4.3.70@sha256:3626fbf1d26ddbab210c522660d3503fc89bdf3e088f5647a41c1a18008f8f9b
+image: docker.io/spooksystems/qscs:4.3.74@sha256:1c7d22a16c294fd9619f2592a66647c035f783e8bd4d7b95e3e4f01ea625678e
 resources:
   cpu: 500m # per node
   memory: 512Mi # per node; size for response sizes and cached state

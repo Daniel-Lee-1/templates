@@ -86,7 +86,7 @@ entry. Returned as JSON ({"aws-us-east-1": 2, ...}).
 {{- fail "qscs: allowPrivateBackend must be empty, true or false" -}}
 {{- end -}}
 {{/* An older image would silently ignore the requested enrollment or sign-in policy. A mirror of the pinned digest is allowed. */}}
-{{- if and (or .Values.localEnrollment .Values.instantAuth .Values.identityGate (kindIs "bool" $private)) (not (hasSuffix "@sha256:3626fbf1d26ddbab210c522660d3503fc89bdf3e088f5647a41c1a18008f8f9b" (.Values.image | toString))) -}}
+{{- if and (or .Values.localEnrollment .Values.instantAuth .Values.identityGate (kindIs "bool" $private)) (not (hasSuffix "@sha256:1c7d22a16c294fd9619f2592a66647c035f783e8bd4d7b95e3e4f01ea625678e" (.Values.image | toString))) -}}
 {{- fail "qscs: local enrollment, sign-in and private backend settings need the chart's pinned image digest (a registry mirror of the same digest is fine)" -}}
 {{- end -}}
 {{- if gt (len .Release.Name) 44 -}}

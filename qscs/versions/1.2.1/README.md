@@ -8,7 +8,7 @@ QSCS (QSCSCore, by Spook Systems) is a self-hosted CDN: an HTTP edge cache that 
 
 - **`{release}-qscs`** — stateful workload, one replica per node. Port 8080 serves visitors through the workload's public endpoint; ports 4443 (replication) and 4444 (joining) accept traffic from this workload's own replicas only.
 - **`{release}-qscs-data`** — volume set, one volume per node, holding the node's identity and its saved cache.
-- **Cluster** — the first replica in `initialLocation` creates the cluster and becomes the master; every other node joins it as a thin node. Thin nodes serve from their local cache and fetch misses through the master. With local enrollment (the default) the first node enrolls the others itself, with no account and no enrollment call to Spook Systems.
+- **Cluster** — the first replica in `initialLocation` creates the cluster and becomes the master. Other nodes join as thin nodes. Thin nodes serve from their local cache and fetch misses through the site's primary, which defaults to the master. With local enrollment (the default) the first node enrolls the others itself, with no account and no enrollment call to Spook Systems.
 - **InstantAuth** (optional) — every node shows a sign-in page and serves nothing from the origin until the visitor signs in. The first node holds the reader directory.
 - **Prometheus metrics** (optional) — collected by the platform from every node.
 
@@ -82,7 +82,7 @@ originRoutes:
 ### Image and resources
 
 ```yaml
-image: docker.io/spooksystems/qscs:4.3.70@sha256:3626fbf1d26ddbab210c522660d3503fc89bdf3e088f5647a41c1a18008f8f9b # pinned by tag and digest
+image: docker.io/spooksystems/qscs:4.3.74@sha256:1c7d22a16c294fd9619f2592a66647c035f783e8bd4d7b95e3e4f01ea625678e # pinned by tag and digest
 resources:
   cpu: 500m # per node
   memory: 512Mi # per node; size for response sizes and cached state
@@ -183,15 +183,18 @@ A new install is not linked to any account. To manage a deployment installed wit
 - **Production use needs an Enterprise license** from Spook Systems; the free tier is licensed for development and testing.
 - **Uninstalling deletes the volumes and the node identities.** A reinstall enrolls as a new, separate deployment.
 - **`initialLocation` must be a location of your GVC.** With any other location the install succeeds but no node starts; the deployment shows "This workload location is deactivated because maxScale is set to 0".
-- When the origin is down, nodes keep serving a saved response until its cache lifetime ends; requests for anything not saved return 503.
+- During an outage, nodes can serve matching saved responses until expiry. Requests without a saved response may return 503. For read-only POST queries, the application can opt in with `X-QSCS-Post-Replay: read-only` and a positive `Cache-Control: max-age=N` in the response. Eligible JSON results replicate across signed peers and survive restarts without extending their lifetime. Keep the original client IP consistent across ingress nodes. Never opt in operations that change data.
 - **Never change `initialLocation` or the release name** of a running cluster, and never copy a volume to another node: each volume holds one node's identity.
 - **Enrollment and sign-in are chosen at install.** A running cluster keeps the enrollment it started with.
 - **Readers are managed on the first node only**; the other nodes refuse `qscs instant-auth user add`.
-- **Upgrading from 1.1.0**: nodes restart one at a time and keep their identities. Remove any `image` override from your values first, because the new settings need this version's image. Sites and routes cannot be added to a running cluster.
+- **Upgrading from 1.1.0 or 1.2.0**
+  - Remove an old `image` override or update your mirror to the pinned digest above. Keep sites and routes as installed. Nodes restart one at a time and keep their identities.
+  - With per-site failover, check `qscs status` for a serving holder after restart. If both candidates restart in quick succession, fresh requests can return 503 while the nodes agree on a new lease.
+  - Upgrade all nodes before relying on read-only POST recovery across the cluster.
 - **Upgrading from 1.0.x**: the cluster keeps hosted enrollment and its node identities, and nodes restart one at a time. Telemetry was on by default in 1.0.x and is off by default now: keep `telemetryEnabled: true` in your values if the Spook Systems control panel should keep showing live node health.
 - **Add nodes with an upgrade**: add entries to `additionalNodes` and upgrade the same release with your complete values. The location must already be in the GVC. The first node admits the new one, so it must be running; with hosted enrollment it must also reach `spooksystems.org`.
 - **Slow origins:** a node waits only a few seconds for the origin to start answering, then returns 503 if it has no saved copy. A response that has started may take up to `requestTimeoutSeconds` (default 60) to finish.
-- Every cache miss on a thin node goes through the master, so the master's location needs access to the origin.
+- Each site's primary and standby need access to their respective backends.
 - Changes to `publicCIDRs` can take several minutes to apply.
 
 ## Links

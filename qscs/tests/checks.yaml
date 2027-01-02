@@ -129,6 +129,22 @@ checks:
         qscs enrollment status | grep -q '"monitoring_enabled":false'
         qscs --version
     expect: {exitCode: 0, stdout: '^QSCSCore QSCS-4\.3\.70$'}
+  - id: enrollment-and-reporting-1-2-1
+    since: 1.2.1
+    until: 1.2.1
+    scenarios: *public
+    description: The initializer runs QSCS 4.3.74 with telemetry off, the chart default, on new and upgraded releases.
+    exec:
+      workload: "{release}-qscs"
+      container: qscs
+      location: "{locations.0}"
+      replica: "{release}-qscs-0"
+      shell: sh
+      script: |
+        set -eu
+        qscs enrollment status | grep -q '"monitoring_enabled":false'
+        qscs --version
+    expect: {exitCode: 0, stdout: '^QSCSCore QSCS-4\.3\.74$'}
   - id: local-issuer
     since: 1.1.0
     scenarios: '^install [^ ]+$'
@@ -448,6 +464,28 @@ checks:
     expect: {exitCode: 0, stdout: '^QSCS_API_OK standby$'}
     retries: 1
     timeoutSeconds: 320
+
+  - id: routing-policy-status
+    since: 1.2.1
+    scenarios: *routing
+    description: Each route reports its failover policy separately from the serving lease used by monitoring scripts.
+    exec:
+      workload: "{release}-qscs"
+      container: qscs
+      location: "{locations.0}"
+      replica: "{release}-qscs-1"
+      shell: sh
+      script: |
+        set -eu
+        status=$(qscs status)
+        printf '%s\n' "$status" | grep -Fx '  www.routing.test failover policy=automatic'
+        printf '%s\n' "$status" | grep -Fx '  api.routing.test failover policy=fenced'
+        printf '%s\n' "$status" | grep -Fx '  manual.routing.test failover policy=manual'
+        printf '%s\n' "$status" | grep -E '^  www\.routing\.test serving holder=[0-9a-f-]+ term=[0-9]+$'
+        echo QSCS_ROUTING_STATUS_OK
+    expect: {exitCode: 0, stdout: '^QSCS_ROUTING_STATUS_OK$'}
+    retries: 3
+    retryDelaySeconds: 5
 
   # Each exec owns its fixtures and removes them on exit. Leaving the first
   # exec closes the primary, so the second can only pass after a real handover.

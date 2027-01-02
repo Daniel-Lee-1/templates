@@ -8,6 +8,15 @@
 {{- printf "%s-qscs-data" .Release.Name }}
 {{- end }}
 
+{{- define "qscs.grantIdentity" -}}
+{{- printf "%s-qscs-grant" .Release.Name -}}
+{{- end }}
+
+{{/* Policies are org-scoped. The same release name can be used in multiple GVCs. */}}
+{{- define "qscs.grantPolicy" -}}
+{{- $scope := printf "%s/%s" .Values.global.cpln.gvc .Release.Name -}}
+{{- printf "%s-qscs-%s" (.Release.Name | trunc 30 | trimSuffix "-") (sha256sum $scope | trunc 12) -}}
+{{- end }}
 
 {{/* Labeling */}}
 
@@ -49,7 +58,7 @@ entry. Returned as JSON ({"aws-us-east-1": 2, ...}).
 
 {{- define "qscs.validate" -}}
 {{/* Upgrades reusing 1.0.x values can omit the enrollment and InstantAuth keys. Reject quoted booleans. */}}
-{{- range $key := list "localEnrollment" "instantAuth" "identityGate" "browserNavigation" "telemetryEnabled" -}}
+{{- range $key := list "localEnrollment" "instantAuth" "enableMgmtApi" "identityGate" "browserNavigation" "telemetryEnabled" -}}
 {{- if and (hasKey $.Values $key) (not (kindIs "bool" (get $.Values $key))) -}}
 {{- fail (printf "qscs: %s must be true or false" $key) -}}
 {{- end -}}
@@ -68,6 +77,24 @@ entry. Returned as JSON ({"aws-us-east-1": 2, ...}).
 {{- end -}}
 {{- if and .Values.instantAuth .Values.identityGate -}}
 {{- fail "qscs: choose either instantAuth or identityGate" -}}
+{{- end -}}
+{{- if and .Values.enableMgmtApi (not .Values.instantAuth) -}}
+{{- fail "qscs: enableMgmtApi requires instantAuth" -}}
+{{- end -}}
+{{- $secret := get .Values "managementGrantSecretName" -}}
+{{- if not (and (kindIs "string" $secret) (or (eq $secret "") (regexMatch "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" $secret))) -}}
+{{- fail "qscs: managementGrantSecretName must be a single Control Plane secret name" -}}
+{{- end -}}
+{{- if and $secret (not .Values.enableMgmtApi) -}}
+{{- fail "qscs: managementGrantSecretName requires enableMgmtApi" -}}
+{{- end -}}
+{{/* The file is a mount target. Do not allow it to replace a binary, config or state file. */}}
+{{- $file := get .Values "managementGrantFile" -}}
+{{- if and (or $secret (hasKey .Values "managementGrantFile")) (not (and (kindIs "string" $file) (regexMatch "^/(etc/qscs|run/secrets)/[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,119}[.]json$" $file))) -}}
+{{- fail "qscs: managementGrantFile must name a JSON file directly under /etc/qscs or /run/secrets" -}}
+{{- end -}}
+{{- if and $file (ne $file "/etc/qscs/customer-grants.json") (not $secret) -}}
+{{- fail "qscs: a custom managementGrantFile requires managementGrantSecretName" -}}
 {{- end -}}
 {{- $url := get .Values "identityAuthUrl" -}}
 {{- if or (not (kindIs "string" $url)) (gt (len $url) 2048) -}}

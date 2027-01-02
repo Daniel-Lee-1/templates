@@ -79,6 +79,14 @@ spec:
         {{- if .Values.instantAuth }}
         - name: QSCS_INSTANT_AUTH
           value: "true"
+        {{- if .Values.enableMgmtApi }}
+        - name: QSCS_ENABLE_MGMT_API
+          value: "true"
+        {{- if .Values.managementGrantSecretName }}
+        - name: QSCS_MANAGEMENT_GRANT_FILE
+          value: {{ .Values.managementGrantFile | quote }}
+        {{- end }}
+        {{- end }}
         {{- else if .Values.identityGate }}
         - name: QSCS_IDENTITY_GATE
           value: "true"
@@ -120,6 +128,14 @@ spec:
         - path: /var/lib/qscs
           uri: cpln://volumeset/{{ include "qscs.volume.name" . }}
           recoveryPolicy: retain
+        {{- with .Values.managementGrantSecretName }}
+        - path: {{ $.Values.managementGrantFile | quote }}
+          uri: cpln://secret/{{ . }}
+          recoveryPolicy: retain
+        {{- end }}
+  {{- if .Values.managementGrantSecretName }}
+  identityLink: //gvc/{{ .Values.global.cpln.gvc }}/identity/{{ include "qscs.grantIdentity" . }}
+  {{- end }}
   securityOptions:
     runAsUser: 10001
     filesystemGroupId: 10001

@@ -1,10 +1,27 @@
 # qscs 1.2.1 — the production shape at the smallest size that runs: two nodes in two locations, local
-# enrollment (the default), caching https://example.com. Needs no secret and no account. The `offline`
-# variant puts a gated origin on a thin node and enables metrics. The upgrade from 1.0.1 uses default values, as a CLI user would,
-# and must keep the cluster's hosted enrollment.
+# enrollment (the default), caching https://example.com. The default needs no secret or account. The `offline`
+# variant puts a gated origin on a thin node and checks metrics and signed reader management.
+# A 1.0.1 upgrade with default values must keep hosted enrollment.
 locations: [aws-us-east-1, aws-us-east-2]
 timeoutSeconds: 900
-generated: {browser: hex} # disposable signing seed shared by the two verifier checks
+generated:
+  browser: hex # disposable signing seed shared by the two verifier checks
+  publisher: ed25519 # only the public key goes in the mounted grant
+secrets:
+  grant:
+    type: opaque
+    payload: |
+      {
+        "initial_deployment": true,
+        "keys": {
+          "{gen.publisher.public}": {
+            "name": "test-publisher",
+            "hosts": ["members.routing.test"],
+            "actions": ["deployment.info", "reader.add", "reader.list"],
+            "expires": 4102444800
+          }
+        }
+      }
 values:
   origin: https://example.com
   initialLocation: aws-us-east-1
@@ -16,6 +33,9 @@ variants:
   - name: offline
     values:
       instantAuth: true
+      enableMgmtApi: true
+      managementGrantSecretName: "{secrets.grant.name}"
+      managementGrantFile: /run/secrets/qscs-publisher.json
       frontend: members.routing.test
       additionalNodes: [aws-us-east-2, aws-us-east-1]
       originRoutes:

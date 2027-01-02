@@ -87,10 +87,40 @@ steps:
       label: Require InstantAuth sign-in
       immutable: The cluster sets the origin's sign-in policy at installation.
       description: Visitors must sign in before any page is served. Cannot be changed after install. A new
-        install has no readers, so nobody can sign in until you add one. In the first node's qscs container
-        (Workloads, Connect) run `qscs status` to read the hostname under Origins, then
-        `qscs instant-auth user add HOSTNAME USERNAME` and enter a password of at least 12 characters.
-        Restrict direct access to your origin so visitors cannot go around the sign-in.
+        install has no readers. Add the first one on the initial node or use the signed management API.
+        Restrict direct access to the origin.
+      docs: "#sign-in"
+    - path: enableMgmtApi
+      type: boolean
+      label: Enable signed management API
+      when: self.instantAuth || self.enableMgmtApi
+      description: Accept signed publisher requests on the frontend over HTTPS. Only granted keys can manage readers.
+      docs: "#publisher-access"
+    - path: managementGrantSecretName
+      type: ref
+      label: Publisher grant secret
+      when: self.enableMgmtApi || self.managementGrantSecretName != ''
+      description: Optional opaque secret with the public grant JSON. Leave empty to grant access later on the issuer.
+      docs: "#publisher-access"
+      ref:
+        kind: secret
+        format: name
+        filter: {secretType: [opaque]}
+        mustExist: error
+        allowCreate: true
+        create:
+          secretType: opaque
+          encoding: plain
+          suggestName: "context.releaseName + '-qscs-grant'"
+          hint: Paste the grant JSON with the Ed25519 public key. Keep the private PEM on the publisher.
+    - path: managementGrantFile
+      type: string
+      label: Grant file path
+      advanced: true
+      when: self.managementGrantSecretName != '' || self.managementGrantFile != '/etc/qscs/customer-grants.json'
+      pattern: '^/(etc/qscs|run/secrets)/[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,119}[.]json$'
+      patternMessage: Use a JSON filename directly under /etc/qscs or /run/secrets.
+      description: The secret mounts at this path inside the container. QSCS reads the same path.
     - path: browserNavigation
       type: boolean
       label: Browser navigation deltas
@@ -352,6 +382,18 @@ rules:
 - rule: "size(self.additionalOrigins) == 0 || !(self.instantAuth || self.identityGate)"
   message: Sign-in supports one site. Leave Additional sites empty.
   paths: [additionalOrigins, instantAuth]
+  mirrors: qscs.validate
+- rule: "!self.enableMgmtApi || self.instantAuth"
+  message: Enable InstantAuth to use the signed management API.
+  paths: [enableMgmtApi]
+  mirrors: qscs.validate
+- rule: "self.managementGrantSecretName == '' || self.enableMgmtApi"
+  message: Enable the management API or clear the publisher grant secret.
+  paths: [managementGrantSecretName]
+  mirrors: qscs.validate
+- rule: "self.managementGrantSecretName != '' || self.managementGrantFile == '/etc/qscs/customer-grants.json'"
+  message: Select a grant secret or restore the default file path.
+  paths: [managementGrantFile]
   mirrors: qscs.validate
 - rule: "!(self.instantAuth && self.identityGate)"
   message: Choose either InstantAuth or the application's Identity Gate.

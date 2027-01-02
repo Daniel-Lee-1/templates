@@ -249,6 +249,74 @@ checks:
     expect: {exitCode: 0, stdout: '^QSCS_OFFLINE_OK$'}
     retries: 2
     timeoutSeconds: 120
+  - id: offline-publisher-grant
+    since: 1.2.1
+    scenarios: *offline
+    description: Use the mounted grant to create a reader and list it in the other location. Reject unsigned and out-of-scope requests.
+    exec:
+      workload: "{release}-qscs"
+      container: qscs
+      location: "{locations.0}"
+      replica: "{release}-qscs-0"
+      shell: sh
+      script: |
+        set -eu
+        test "$QSCS_INSTANT_AUTH" = true
+        test "$QSCS_ENABLE_MGMT_API" = true
+        test "$QSCS_MANAGEMENT_GRANT_FILE" = /run/secrets/qscs-publisher.json
+        test -r "$QSCS_MANAGEMENT_GRANT_FILE"
+        pub='{gen.publisher.public}'
+        grants=$(qscs publisher grant list)
+        printf '%s\n' "$grants" | grep -Fq '"source":"file"'
+        printf '%s\n' "$grants" | grep -Fq "$pub"
+        host=members.routing.test
+        peer=replica-0.{release}-qscs.{locations.1}.{gvc}.cpln.local
+        path=/.qscs/customer/v1/commands
+        post() {
+          reply=$(printf 'POST %s HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s' "$path" "$host" "${#2}" "$2" |
+            nc -w 20 "$1" 8080 | tr -d '\r')
+          printf '%s\n' "$reply" | grep -q "^HTTP/1.1 $3 "
+          if test "$3" = 403; then printf '%s\n' "$reply" | grep -Fq '"error":"not_authorized"'; fi
+        }
+        post 127.0.0.1 '{}' 403
+        # As in the verifier check, use Alpine's signed CLI in a temporary directory.
+        umask 077
+        dir=$(mktemp -d)
+        trap 'rm -rf "$dir"' EXIT
+        cd "$dir"
+        apk --no-cache --no-progress fetch --output . openssl >/dev/null
+        apk verify ./openssl-*.apk >/dev/null
+        apk extract --no-chown --destination . ./openssl-*.apk >/dev/null
+        ssl=$dir/usr/bin/openssl
+        printf '%s' '{gen.publisher}' | base64 -d > key.der
+        # Start each retry above the previous request sequence.
+        seq=$(($(date +%s) * 10))
+        binding=''
+        signed() {
+          seq=$((seq + 1))
+          cmd=$(printf '{"action":"%s","audience":"%s","origin":"%s","timestamp":%s,"sequence":%s%s%s}' "$2" "$host" "$host" "$(date +%s)" "$seq" "$binding" "$4")
+          printf 'QSCS-CUSTOMER/1\nPOST\n%s\n%s' "$path" "$cmd" > request
+          "$ssl" pkeyutl -sign -rawin -keyform DER -inkey key.der -in request -out signature
+          sig=$(od -An -tx1 -v signature | tr -d ' \n')
+          quoted=$(printf '%s' "$cmd" | sed 's/"/\\"/g')
+          post "$1" "$(printf '{"key":"%s","command":"%s","signature":"%s"}' "$pub" "$quoted" "$sig")" "$3"
+        }
+        signed 127.0.0.1 deployment.info 200 ''
+        substrate=$(printf '%s\n' "$reply" | sed -n 's/.*"substrate":"\([a-f0-9]*\)".*/\1/p')
+        epoch=$(printf '%s\n' "$reply" | sed -n 's/.*"owner_epoch":\([0-9]*\).*/\1/p')
+        test -n "$substrate" && test -n "$epoch" || exit 1
+        binding=$(printf ',"substrate":"%s","owner_epoch":%s' "$substrate" "$epoch")
+        signed 127.0.0.1 gate.list 403 ''
+        signed 127.0.0.1 reader.list 200 ''
+        if ! printf '%s\n' "$reply" | grep -Fq '"username":"publisher-e2e"'; then
+          signed 127.0.0.1 reader.add 200 "$(printf ',"username":"publisher-e2e","path":"/","password":"%s"' "$("$ssl" rand -hex 24)")"
+        fi
+        signed "$peer" reader.list 200 ''
+        printf '%s\n' "$reply" | grep -Fq '"username":"publisher-e2e"'
+        echo QSCS_PUBLISHER_OK
+    expect: {exitCode: 0, stdout: '^QSCS_PUBLISHER_OK$'}
+    retries: 5
+    timeoutSeconds: 180
   - id: offline-reader
     since: 1.1.0
     scenarios: *offline

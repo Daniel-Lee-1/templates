@@ -15,6 +15,7 @@ QSCS (QSCSCore, by Spook Systems) is a self-hosted CDN: an HTTP edge cache that 
 ## Prerequisites
 
 - An HTTP or HTTPS application reachable by its assigned QSCS nodes. For a private application, enable private backend access on that site.
+- For optional [publisher access](#publisher-access) at startup, an opaque Control Plane secret containing the public grant JSON. You can create it in the wizard.
 - A GVC whose locations have `linux/amd64` capacity (the image is amd64 only).
 
 ## Configuration
@@ -120,16 +121,53 @@ Restrict direct access to the origin with either method, so visitors cannot go a
 - For each sign-in QSCS sends a `POST` to `identityAuthUrl` with JSON `{"uuid": "...", "origin": "<site hostname>", "credentials": "<username>:<password>"}`. Answer `200` with `{"authenticated": true, "subject": "<stable account id>"}` or `{"authenticated": false}`.
 
 
-**InstantAuth** (`instantAuth: true`) keeps the readers in QSCS. Every request gets a sign-in page until the visitor signs in. A new install has no readers, so add the first one on the first node. The password is read from standard input and must be at least 12 characters:
+**InstantAuth** (`instantAuth: true`) keeps the readers in QSCS. Every request gets a sign-in page until the visitor signs in. A new install has no readers. Use [publisher access](#publisher-access) to add the first reader remotely, or run the following in the first node's `qscs` container and supply a password of at least 12 characters on standard input.
 
-```bash
-cpln workload exec {release}-qscs --gvc {gvc} --location {initialLocation} --replica {release}-qscs-0 --container qscs -- \
-  sh -c 'printf "%s\n" "change-me-reader-password" | qscs instant-auth user add {frontend-host} alice'
+```sh
+qscs instant-auth user add {frontend-host} alice
 ```
 
 `{frontend-host}` is the hostname of the public URL (the entry under `Origins` in `qscs status`). List readers with `qscs instant-auth user list {frontend-host}`. Signed-in readers change their password or sign out at `/.qscs/instant-auth/`. Restrict direct access to the origin so visitors cannot go around the sign-in. Two-factor sign-in and path-level rules: [InstantAuth setup](https://spooksystems.io/documentation/instantauth/).
 
 For outage protection, open each search URL with the origin online after upgrading. Any signed-in reader of the same gate can reuse the exact result if QSCS verifies it matches a request without credentials. Personalised results stay private.
+
+### Publisher access
+
+To manage InstantAuth readers from your backend, enable the signed API on the same HTTPS frontend. It defaults to off. For a new site with a known hostname, use these values.
+
+```yaml
+frontend: members.example.com
+instantAuth: true
+enableMgmtApi: true
+managementGrantSecretName: members-publisher
+managementGrantFile: /etc/qscs/customer-grants.json # optional mount path
+```
+
+1. On the publisher, run `qscsCfgr keygen --key publisher.pem`. Keep the private PEM there. Use the printed Ed25519 public key in the grant.
+2. Create an **opaque** secret named `members-publisher` with **plain** encoding. Paste the JSON below after replacing the key, hostname and Unix expiry. The chart grants the workload read access to this secret only. Keep it mounted while using the grant.
+
+```json
+{
+  "initial_deployment": true,
+  "keys": {
+    "<64 lowercase hex digits>": {
+      "name": "reader-manager",
+      "hosts": ["members.example.com"],
+      "actions": ["deployment.info", "reader.add", "reader.list"],
+      "expires": 1893456000
+    }
+  }
+}
+```
+
+3. Once the domain routes to QSCS, run these commands on the publisher. The client prompts for the new reader's password.
+
+```sh
+qscsCfgr connect --audience members.example.com --key publisher.pem --profile members.json
+qscsCfgr reader add --username alice --path / --profile members.json
+```
+
+If Control Plane generates the hostname, leave the secret unset until you know it. Then add the grant on the issuer or attach the secret on upgrade. Use `initial_deployment` only for the original unclaimed issuer at ownership and topology epoch 1. Otherwise bind the grant to the deployment’s issuer, substrate and ownership epoch. See [publisher grants and the signed API](https://spooksystems.io/documentation/instantauth-api/#grant).
 
 ### Behavior
 

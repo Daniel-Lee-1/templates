@@ -57,6 +57,12 @@ prerequisites:
     valuesPath: origin
     required: true
     description: The web application to cache, reachable over HTTP or HTTPS from the nodes, given as a URL or host and port.
+  - kind: secret
+    secretType: opaque
+    valuesPath: managementGrantSecretName
+    required: false
+    when: Providing an InstantAuth publisher grant at install or upgrade
+    description: A plain-encoded JSON grant containing the publisher's public key, allowed hosts, actions and expiry.
 
 engine: qscs
 modes:

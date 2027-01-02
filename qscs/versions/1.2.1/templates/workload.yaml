@@ -1,4 +1,5 @@
 {{- include "qscs.validate" . -}}
+{{- $grantSecret := include "qscs.grantSecret" . -}}
 kind: workload
 name: {{ include "qscs.name" . }}
 description: QSCS edge cache nodes — HTTP :8080, peer replication :4443, node join :4444
@@ -82,7 +83,7 @@ spec:
         {{- if .Values.enableMgmtApi }}
         - name: QSCS_ENABLE_MGMT_API
           value: "true"
-        {{- if .Values.managementGrantSecretName }}
+        {{- if $grantSecret }}
         - name: QSCS_MANAGEMENT_GRANT_FILE
           value: {{ .Values.managementGrantFile | quote }}
         {{- end }}
@@ -128,12 +129,12 @@ spec:
         - path: /var/lib/qscs
           uri: cpln://volumeset/{{ include "qscs.volume.name" . }}
           recoveryPolicy: retain
-        {{- with .Values.managementGrantSecretName }}
+        {{- with $grantSecret }}
         - path: {{ $.Values.managementGrantFile | quote }}
           uri: cpln://secret/{{ . }}
           recoveryPolicy: retain
         {{- end }}
-  {{- if .Values.managementGrantSecretName }}
+  {{- if $grantSecret }}
   identityLink: //gvc/{{ .Values.global.cpln.gvc }}/identity/{{ include "qscs.grantIdentity" . }}
   {{- end }}
   securityOptions:

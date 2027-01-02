@@ -1,4 +1,15 @@
-{{- if .Values.managementGrantSecretName }}
+{{- $secret := include "qscs.grantSecret" . -}}
+{{- if $secret }}
+{{- if .Values.managementGrantPublicKey }}
+kind: secret
+name: {{ $secret }}
+tags: {{- include "qscs.tags" . | nindent 2 }}
+type: opaque
+data:
+  encoding: plain
+  payload: {{ include "qscs.initialGrant" . | quote }}
+---
+{{- end }}
 kind: identity
 name: {{ include "qscs.grantIdentity" . }}
 gvc: {{ .Values.global.cpln.gvc }}
@@ -15,5 +26,5 @@ bindings:
       - //gvc/{{ .Values.global.cpln.gvc }}/identity/{{ include "qscs.grantIdentity" . }}
 targetKind: secret
 targetLinks:
-  - //secret/{{ .Values.managementGrantSecretName }}
+  - //secret/{{ $secret }}
 {{- end }}

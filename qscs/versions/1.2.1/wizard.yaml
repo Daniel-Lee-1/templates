@@ -29,9 +29,8 @@ steps:
       type: string
       label: Frontend hostname
       format: hostname
-      advanced: true
-      description: Leave empty for the generated Control Plane global endpoint. A custom hostname also needs a Control
-        Plane domain route. Required when you add sites or routes.
+      description: Leave empty for the generated Control Plane global endpoint. Set a custom hostname and route
+        it to this workload to generate a publisher grant or add sites or routes.
     - path: upstream
       type: string
       label: Upstream Host header
@@ -96,11 +95,53 @@ steps:
       when: self.instantAuth || self.enableMgmtApi
       description: Accept signed publisher requests on the frontend over HTTPS. Only granted keys can manage readers.
       docs: "#publisher-access"
+    - path: managementGrantPublicKey
+      type: string
+      label: Publisher public key
+      when: (self.enableMgmtApi && self.managementGrantSecretName == '') || self.managementGrantPublicKey != ''
+      description: Optional for a new, unclaimed deployment. Set Frontend hostname above. On the computer you
+        will manage readers from, run qscsCfgr keygen --key publisher.pem and paste only the printed Ed25519
+        public key here. Keep publisher.pem on that computer. Leave blank to use an existing secret under
+        Advanced or grant access later.
+      pattern: '^[0-9a-f]{64}$'
+      patternMessage: Enter the 64 lowercase hexadecimal characters printed by qscsCfgr.
+      docs: "#publisher-access"
+    - path: managementGrantActions
+      type: list
+      label: Publisher permissions
+      when: self.managementGrantPublicKey != '' || size(self.managementGrantActions) > 0
+      required: true
+      unique: true
+      description: Choose the actions this key can perform on your frontend. To add and view users, select
+        Add readers and List readers. Deployment discovery is included automatically.
+      item:
+        type: enum
+        options:
+        - {value: reader.add, label: Add readers}
+        - {value: reader.list, label: List readers}
+        - {value: reader.modify, label: Update readers and reset passwords}
+        - {value: reader.remove, label: Remove readers}
+        - {value: gate.list, label: List protected paths}
+        - {value: gate.put, label: Protect a path}
+        - {value: gate.remove, label: Remove path protection}
+        - {value: gate.mode, label: Switch between whole-site and path protection}
+        - {value: directory.policy, label: Change directory policy}
+    - path: managementGrantExpires
+      type: string
+      label: Last day of publisher access (UTC)
+      when: self.managementGrantPublicKey != '' || self.managementGrantExpires != ''
+      required: true
+      placeholder: YYYY-MM-DD
+      pattern: '^[2-9][0-9]{3}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+      patternMessage: Enter a date in YYYY-MM-DD format.
+      description: Choose today or a future date. Access expires at midnight UTC after this date.
     - path: managementGrantSecretName
       type: ref
       label: Publisher grant secret
-      when: self.enableMgmtApi || self.managementGrantSecretName != ''
-      description: Optional opaque secret with the public grant JSON. Leave empty to grant access later on the issuer.
+      advanced: true
+      when: (self.enableMgmtApi && self.managementGrantPublicKey == '') || self.managementGrantSecretName != ''
+      description: Select or create a plain-encoded opaque secret containing the full grant JSON.
+        Leave the public key, permissions and expiry fields empty when using a secret.
       docs: "#publisher-access"
       ref:
         kind: secret
@@ -112,12 +153,12 @@ steps:
           secretType: opaque
           encoding: plain
           suggestName: "context.releaseName + '-qscs-grant'"
-          hint: Paste the grant JSON with the Ed25519 public key. Keep the private PEM on the publisher.
+          hint: Paste the grant JSON with the Ed25519 public key. Keep the private PEM on your own machine.
     - path: managementGrantFile
       type: string
       label: Grant file path
       advanced: true
-      when: self.managementGrantSecretName != '' || self.managementGrantFile != '/etc/qscs/customer-grants.json'
+      when: self.managementGrantPublicKey != '' || self.managementGrantSecretName != '' || self.managementGrantFile != '/etc/qscs/customer-grants.json'
       pattern: '^/(etc/qscs|run/secrets)/[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,119}[.]json$'
       patternMessage: Use a JSON filename directly under /etc/qscs or /run/secrets.
       description: The secret mounts at this path inside the container. QSCS reads the same path.
@@ -387,12 +428,26 @@ rules:
   message: Enable InstantAuth to use the signed management API.
   paths: [enableMgmtApi]
   mirrors: qscs.validate
-- rule: "self.managementGrantSecretName == '' || self.enableMgmtApi"
-  message: Enable the management API or clear the publisher grant secret.
-  paths: [managementGrantSecretName]
+- rule: "self.enableMgmtApi || (self.managementGrantPublicKey == '' && self.managementGrantSecretName == '')"
+  message: Enable the signed management API or clear the publisher grant.
+  paths: [enableMgmtApi]
   mirrors: qscs.validate
-- rule: "self.managementGrantSecretName != '' || self.managementGrantFile == '/etc/qscs/customer-grants.json'"
-  message: Select a grant secret or restore the default file path.
+- rule: "self.managementGrantPublicKey == '' || self.managementGrantSecretName == ''"
+  message: Choose either a publisher public key or a grant secret.
+  paths: [managementGrantPublicKey, managementGrantSecretName]
+  mirrors: qscs.validate
+- rule: "self.managementGrantPublicKey != '' || (size(self.managementGrantActions) == 0 && self.managementGrantExpires == '')"
+  message: Supply the publisher public key or clear its permissions and expiry.
+  paths: [managementGrantActions, managementGrantExpires]
+  mirrors: qscs.validate
+- rule: >-
+    self.managementGrantPublicKey == '' || (size(self.frontend) <= 253 &&
+    self.frontend.matches('^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'))
+  message: To generate a publisher grant, enter your site's lowercase Frontend hostname.
+  paths: [frontend]
+  mirrors: qscs.initialGrant
+- rule: "self.managementGrantPublicKey != '' || self.managementGrantSecretName != '' || self.managementGrantFile == '/etc/qscs/customer-grants.json'"
+  message: Provide a publisher grant or restore the default file path.
   paths: [managementGrantFile]
   mirrors: qscs.validate
 - rule: "!(self.instantAuth && self.identityGate)"

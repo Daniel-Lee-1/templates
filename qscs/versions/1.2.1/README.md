@@ -15,7 +15,7 @@ QSCS (QSCSCore, by Spook Systems) is a self-hosted CDN: an HTTP edge cache that 
 ## Prerequisites
 
 - An HTTP or HTTPS application reachable by its assigned QSCS nodes. For a private application, enable private backend access on that site.
-- For optional [publisher access](#publisher-access) at startup, an opaque Control Plane secret containing the public grant JSON. You can create it in the wizard.
+- For optional [publisher access](#publisher-access) at startup, a frontend hostname and an Ed25519 public key, or an existing grant secret.
 - A GVC whose locations have `linux/amd64` capacity (the image is amd64 only).
 
 ## Configuration
@@ -133,18 +133,27 @@ For outage protection, open each search URL with the origin online after upgradi
 
 ### Publisher access
 
-A publisher is an administrator or application authorised to manage InstantAuth readers. To grant publisher access, enable the signed management API on the same HTTPS frontend. It defaults to off. For a new site with a known hostname, use these values.
+A publisher is an administrator or application authorised to manage InstantAuth readers. The signed management API is off by default. You can enable it without creating a grant and grant access later.
 
-```yaml
-frontend: members.example.com
-instantAuth: true
-enableMgmtApi: true
-managementGrantSecretName: members-publisher
-managementGrantFile: /etc/qscs/customer-grants.json # optional mount path
-```
+**Create a grant in the wizard**
 
-1. On the computer or application server you'll use to manage InstantAuth, run `qscsCfgr keygen --key publisher.pem`. Keep the private key file (`publisher.pem`) on that machine. Use only the printed Ed25519 public key in the grant.
-2. Create an **opaque** secret named `members-publisher` with **plain** encoding. Paste the JSON below after replacing the key, hostname and Unix expiry. The chart grants the workload read access to this secret only. Keep it mounted while using the grant.
+1. On the computer or application server you'll use to manage readers, run `qscsCfgr keygen --key publisher.pem`. Keep `publisher.pem` on that machine.
+2. Set **Frontend hostname** to the hostname visitors will use, such as `members.example.com`. Enable **Require InstantAuth sign-in** and **Enable signed management API**.
+3. Paste the printed Ed25519 public key into **Publisher public key**. Select **Add readers** and **List readers** to create and view accounts. Choose the last day of access in UTC.
+
+The chart creates and mounts a scoped grant secret for this hostname. It includes `deployment.info` so `qscsCfgr` can connect. Access ends at midnight UTC after the selected day. Upgrading the release does not extend access.
+
+With Helm, set `instantAuth: true`, `enableMgmtApi: true` and `frontend`. Supply the same three grant fields.
+
+| Value | What to enter |
+|---|---|
+| `managementGrantPublicKey` | The 64 lowercase hexadecimal characters printed by `qscsCfgr` |
+| `managementGrantActions` | A list such as `[reader.add, reader.list]`. Choose only the permissions you need. |
+| `managementGrantExpires` | The last day of access, quoted as `"YYYY-MM-DD"` |
+
+**Use a grant secret instead**
+
+For automation or multiple keys, leave the three grant fields empty. Under **Advanced → Publisher grant secret**, select or create an opaque secret with plain encoding. For example, set `managementGrantSecretName: members-publisher` and use the JSON below, replacing the public key, hostname and Unix expiry. Both options mount the secret at `/etc/qscs/customer-grants.json` by default (`managementGrantFile`). The workload can read only the selected grant secret.
 
 ```json
 {
@@ -160,14 +169,16 @@ managementGrantFile: /etc/qscs/customer-grants.json # optional mount path
 }
 ```
 
-3. Once the domain routes to QSCS, run these commands on the same machine, in the directory containing `publisher.pem`. The client prompts for the new reader's password.
+The wizard and the example use `initial_deployment`, valid only for the original unclaimed issuer at ownership and topology epoch 1. For a claimed deployment or a changed issuer or epoch, supply a [grant bound to the deployment](https://spooksystems.io/documentation/instantauth-api/#grant). If Control Plane generates the hostname, leave the grant unset until you know it. Then add a grant on the issuer or attach a secret on upgrade.
+
+**Add the first reader**
+
+Once the domain routes to QSCS, run these commands in the directory containing `publisher.pem`. The client prompts for the new reader's password.
 
 ```sh
 qscsCfgr connect --audience members.example.com --key publisher.pem --profile members.json
 qscsCfgr reader add --username alice --path / --profile members.json
 ```
-
-If Control Plane generates the hostname, leave the secret unset until you know it. Then add the grant on the issuer or attach the secret on upgrade. Use `initial_deployment` only for the original unclaimed issuer at ownership and topology epoch 1. Otherwise bind the grant to the deployment’s issuer, substrate and ownership epoch. See [publisher grants and the signed API](https://spooksystems.io/documentation/instantauth-api/#grant).
 
 ### Behavior
 
@@ -226,7 +237,7 @@ A new install is not linked to any account. To manage a deployment installed wit
 - During an outage, nodes can serve matching saved responses until expiry. Requests without a saved response may return 503. For read-only POST queries, the application can opt in with `X-QSCS-Post-Replay: read-only` and a positive `Cache-Control: max-age=N` in the response. Eligible JSON results replicate across signed peers and survive restarts without extending their lifetime. Keep the original client IP consistent across ingress nodes. Never opt in operations that change data.
 - **Never change `initialLocation` or the release name** of a running cluster, and never copy a volume to another node: each volume holds one node's identity.
 - **Enrollment and sign-in are chosen at install.** A running cluster keeps the enrollment it started with.
-- **Readers are managed on the first node only**; the other nodes refuse `qscs instant-auth user add`.
+- Run `qscs instant-auth user add` on the first node. The signed management API accepts requests through any replica.
 - **Upgrading from 1.1.0 or 1.2.0**
   - Remove an old `image` override or update your mirror to the pinned digest above. Keep sites and routes as installed. Nodes restart one at a time and keep their identities.
   - With per-site failover, check `qscs status` for a serving holder after restart. If both candidates restart in quick succession, fresh requests can return 503 while the nodes agree on a new lease.

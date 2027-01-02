@@ -18,6 +18,44 @@
 {{- printf "%s-qscs-%s" (.Release.Name | trunc 30 | trimSuffix "-") (sha256sum $scope | trunc 12) -}}
 {{- end }}
 
+{{/* Use the same GVC/release scope as the policy for the org-wide generated secret. */}}
+{{- define "qscs.grantSecret" -}}
+{{- if .Values.managementGrantPublicKey -}}
+{{- printf "%s-grant" (include "qscs.grantPolicy" .) -}}
+{{- else -}}
+{{- default "" .Values.managementGrantSecretName -}}
+{{- end -}}
+{{- end }}
+
+{{/* A fixed UTC date keeps the grant identical across upgrades and replica restarts. */}}
+{{- define "qscs.initialGrant" -}}
+{{- $key := .Values.managementGrantPublicKey -}}
+{{- if not (regexMatch "^[0-9a-f]{64}$" $key) -}}
+{{- fail "qscs: managementGrantPublicKey must contain exactly 64 lowercase hexadecimal characters" -}}
+{{- end -}}
+{{- $host := .Values.frontend -}}
+{{- if or (not (kindIs "string" $host)) (gt (len $host) 253) (not (regexMatch "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$" $host)) -}}
+{{- fail "qscs: generating a publisher grant requires an explicit lowercase frontend hostname" -}}
+{{- end -}}
+{{- $allowed := list "reader.list" "reader.add" "reader.modify" "reader.remove" "gate.list" "gate.put" "gate.remove" "gate.mode" "directory.policy" -}}
+{{- $actions := list "deployment.info" -}}
+{{- if not .Values.managementGrantActions }}{{ fail "qscs: select at least one publisher permission" }}{{ end -}}
+{{- range $action := .Values.managementGrantActions -}}
+  {{- if or (not (kindIs "string" $action)) (not (has $action $allowed)) (has $action $actions) -}}
+    {{- fail "qscs: managementGrantActions must contain unique reader, gate or directory permissions. Discovery is included automatically" -}}
+  {{- end -}}
+  {{- $actions = append $actions $action -}}
+{{- end -}}
+{{- $day := .Values.managementGrantExpires -}}
+{{- $midnight := toDate "2006-01-02T15:04:05Z07:00" (printf "%sT00:00:00Z" $day) -}}
+{{- if or (not (kindIs "string" $day)) (not (regexMatch "^[2-9][0-9]{3}-[0-9]{2}-[0-9]{2}$" $day)) (ne (dateInZone "2006-01-02" $midnight "UTC") $day) -}}
+{{- fail "qscs: managementGrantExpires must be a valid UTC date in YYYY-MM-DD format" -}}
+{{- end -}}
+{{- $expires := add (unixEpoch $midnight) 86400 -}}
+{{- $grant := dict "name" "publisher" "hosts" (list $host) "actions" $actions "expires" $expires -}}
+{{- mustToJson (dict "initial_deployment" true "keys" (dict $key $grant)) -}}
+{{- end }}
+
 {{/* Labeling */}}
 
 {{- define "qscs.tags" -}}
@@ -85,16 +123,27 @@ entry. Returned as JSON ({"aws-us-east-1": 2, ...}).
 {{- if not (and (kindIs "string" $secret) (or (eq $secret "") (regexMatch "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" $secret))) -}}
 {{- fail "qscs: managementGrantSecretName must be a single Control Plane secret name" -}}
 {{- end -}}
-{{- if and $secret (not .Values.enableMgmtApi) -}}
-{{- fail "qscs: managementGrantSecretName requires enableMgmtApi" -}}
+{{- $key := get .Values "managementGrantPublicKey" -}}
+{{- if or (not (kindIs "string" $key)) (not (kindIs "string" (get .Values "managementGrantExpires"))) (and (hasKey .Values "managementGrantActions") (not (kindIs "slice" .Values.managementGrantActions))) -}}
+{{- fail "qscs: publisher public key and expiry must be strings and managementGrantActions must be a list" -}}
+{{- end -}}
+{{- if and $secret $key -}}
+{{- fail "qscs: choose either a generated publisher grant or managementGrantSecretName" -}}
+{{- end -}}
+{{- if and (not $key) (or .Values.managementGrantActions .Values.managementGrantExpires) -}}
+{{- fail "qscs: publisher permissions and expiry require managementGrantPublicKey" -}}
+{{- end -}}
+{{- $hasGrant := or $secret $key -}}
+{{- if and $hasGrant (not .Values.enableMgmtApi) -}}
+{{- fail "qscs: publisher grants require enableMgmtApi" -}}
 {{- end -}}
 {{/* The file is a mount target. Do not allow it to replace a binary, config or state file. */}}
 {{- $file := get .Values "managementGrantFile" -}}
-{{- if and (or $secret (hasKey .Values "managementGrantFile")) (not (and (kindIs "string" $file) (regexMatch "^/(etc/qscs|run/secrets)/[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,119}[.]json$" $file))) -}}
+{{- if and (or $hasGrant (hasKey .Values "managementGrantFile")) (not (and (kindIs "string" $file) (regexMatch "^/(etc/qscs|run/secrets)/[a-zA-Z0-9_-][a-zA-Z0-9._-]{0,119}[.]json$" $file))) -}}
 {{- fail "qscs: managementGrantFile must name a JSON file directly under /etc/qscs or /run/secrets" -}}
 {{- end -}}
-{{- if and $file (ne $file "/etc/qscs/customer-grants.json") (not $secret) -}}
-{{- fail "qscs: a custom managementGrantFile requires managementGrantSecretName" -}}
+{{- if and $file (ne $file "/etc/qscs/customer-grants.json") (not $hasGrant) -}}
+{{- fail "qscs: a custom managementGrantFile requires a publisher grant" -}}
 {{- end -}}
 {{- $url := get .Values "identityAuthUrl" -}}
 {{- if or (not (kindIs "string" $url)) (gt (len $url) 2048) -}}

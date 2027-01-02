@@ -1,6 +1,7 @@
 # qscs 1.2.1 — the production shape at the smallest size that runs: two nodes in two locations, local
 # enrollment (the default), caching https://example.com. The default needs no secret or account. The `offline`
-# variant puts a gated origin on a thin node and checks metrics and signed reader management.
+# variant puts a gated origin on a thin node and uses a supplied grant secret.
+# The publisher variant generates the grant from the same fields as the wizard.
 # A 1.0.1 upgrade with default values must keep hosted enrollment.
 locations: [aws-us-east-1, aws-us-east-2]
 timeoutSeconds: 900
@@ -44,6 +45,14 @@ variants:
           fallback: aws-us-east-1/1
       metrics:
         enabled: true
+  - name: publisher
+    values:
+      instantAuth: true
+      enableMgmtApi: true
+      frontend: members.routing.test
+      managementGrantPublicKey: "{gen.publisher.public}"
+      managementGrantActions: [reader.add, reader.list]
+      managementGrantExpires: "2099-12-31"
   # Two policies share the same disposable loopback servers. The mesh path goes
   # through the other location's HTTP listener to an explicit internal frontend.
   - name: routing

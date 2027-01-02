@@ -61,7 +61,7 @@ prerequisites:
     secretType: opaque
     valuesPath: managementGrantSecretName
     required: false
-    when: Providing an InstantAuth publisher grant at install or upgrade
+    when: Supplying an existing InstantAuth publisher grant instead of generating one in the wizard
     description: A plain-encoded JSON grant containing the publisher's public key, allowed hosts, actions and expiry.
 
 engine: qscs

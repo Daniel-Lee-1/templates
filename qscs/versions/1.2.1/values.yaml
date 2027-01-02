@@ -27,7 +27,11 @@ additionalNodes: [] # one GVC location per extra node; repeat a location for sev
 localEnrollment: true # set at install only. true = the first node enrolls the others, no Spook Systems connection needed; false = enroll with spooksystems.org. A cluster upgraded from 1.0.x keeps hosted enrollment whatever is set here
 instantAuth: false # set at install only. true = visitors must sign in before any page is served; add readers after install (README)
 enableMgmtApi: false # enable signed publisher requests on the InstantAuth frontend
-managementGrantSecretName: "" # optional existing opaque secret with the public grant JSON (plain encoding)
+# Optionally grant access to one publisher on a new, unclaimed deployment with a known frontend.
+managementGrantPublicKey: "" # 64 lowercase hex characters from qscsCfgr. Never supply the private PEM.
+managementGrantActions: [] # select permissions such as reader.add and reader.list. Discovery is automatic.
+managementGrantExpires: "" # last day of access in UTC, quoted YYYY-MM-DD
+managementGrantSecretName: "" # alternative to the three fields above, an existing opaque grant secret (plain encoding)
 managementGrantFile: /etc/qscs/customer-grants.json # mount path for the secret, also passed to QSCS
 identityGate: false # single origin only. Use the application's own verifier instead of InstantAuth
 identityAuthUrl: "" # required with identityGate, e.g. https://auth.example.com/verify

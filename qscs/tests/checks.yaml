@@ -3,7 +3,7 @@ driftBlocks: true
 checks:
   - id: initializer-serving-and-persistent-identity
     since: 1.0.0
-    scenarios: &public '^(?!.*\[(offline|routing|verifier)\])'
+    scenarios: &public '^(?!.*\[(offline|publisher|routing|verifier)\])'
     description: The initializer enrolls, admits its peer and serves the example application.
     exec:
       workload: "{release}-qscs"
@@ -251,8 +251,8 @@ checks:
     timeoutSeconds: 120
   - id: offline-publisher-grant
     since: 1.2.1
-    scenarios: *offline
-    description: Use the mounted grant to create a reader and list it in the other location. Reject unsigned and out-of-scope requests.
+    scenarios: '^install [^ ]+ \[(offline|publisher)\]$'
+    description: Use either a supplied or wizard-generated grant to create a reader and list it in the other location. Reject unsigned and out-of-scope requests.
     exec:
       workload: "{release}-qscs"
       container: qscs
@@ -263,8 +263,16 @@ checks:
         set -eu
         test "$QSCS_INSTANT_AUTH" = true
         test "$QSCS_ENABLE_MGMT_API" = true
-        test "$QSCS_MANAGEMENT_GRANT_FILE" = /run/secrets/qscs-publisher.json
         test -r "$QSCS_MANAGEMENT_GRANT_FILE"
+        case "$QSCS_MANAGEMENT_GRANT_FILE" in
+          /etc/qscs/customer-grants.json)
+            # The wizard includes the entire final UTC day, through 2099-12-31.
+            grep -Fq '"expires":4102444800' "$QSCS_MANAGEMENT_GRANT_FILE"
+            grep -Fq '"actions":["deployment.info","reader.add","reader.list"]' "$QSCS_MANAGEMENT_GRANT_FILE"
+            ;;
+          /run/secrets/qscs-publisher.json) ;; # existing secret, custom mount
+          *) exit 1 ;;
+        esac
         pub='{gen.publisher.public}'
         grants=$(qscs publisher grant list)
         printf '%s\n' "$grants" | grep -Fq '"source":"file"'

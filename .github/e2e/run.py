@@ -404,6 +404,15 @@ def generate_hatchet_keyset():
                 "cookies": f"{pysecrets.token_hex(16)} {pysecrets.token_hex(16)}"}
 
 
+def generate_ed25519():
+    """Return a disposable PKCS#8 key (base64 DER) and the raw public key (lowercase hex)."""
+    key = subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-outform", "DER"],
+                         check=True, capture_output=True).stdout
+    public = subprocess.run(["openssl", "pkey", "-inform", "DER", "-pubout", "-outform", "DER"],
+                            input=key, check=True, capture_output=True).stdout
+    return base64.b64encode(key).decode(), public[-32:].hex()
+
+
 def generate(kind):
     if kind == "kraft-cluster-id":  # a KRaft cluster id is a base64url UUID without padding
         return base64.urlsafe_b64encode(pysecrets.token_bytes(16)).decode().rstrip("=")
@@ -430,6 +439,8 @@ def prepare(t, base, ctx, version):
                 for role, token in generate_jwt_set(ctx[f"gen.{key}"]).items():
                     ctx[f"gen.{key}.{role}"] = token
                     mask(token)
+            elif kind == "ed25519":  # {gen.KEY} signs test requests, {gen.KEY.public} goes in the grant
+                ctx[f"gen.{key}"], ctx[f"gen.{key}.public"] = generate_ed25519()
             elif kind == "hatchet-keyset":  # {gen.KEY.master|private|public|cookies}
                 for part, v in generate_hatchet_keyset().items():
                     ctx[f"gen.{key}.{part}"] = v

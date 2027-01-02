@@ -59,11 +59,13 @@ locations: [aws-us-east-1]          # the GVC CI creates; a multi-location templ
 timeoutSeconds: 900                 # per install / upgrade
 
 generated:                          # random per run, masked in the logs → {gen.NAME}
-  adminpw: hex                      # hex | password | kraft-cluster-id | fernet | pkcs12 | jwt-set | hatchet-keyset
+  adminpw: hex                      # hex | password | kraft-cluster-id | fernet | pkcs12 | jwt-set | hatchet-keyset | ed25519
   cert: pkcs12                      # a throwaway self-signed .p12 (openssl pkcs12 -export): {gen.cert} is
                                     # its base64 text, {gen.cert.passphrase} its random password
   jwt: jwt-set                      # a random HS256 secret {gen.jwt} plus JWTs signed with it for the
                                     # anon and service_role roles: {gen.jwt.anon}, {gen.jwt.service}
+  signer: ed25519                   # {gen.signer.public} = 32 public bytes in hex for a grant
+                                     # {gen.signer} = masked base64 PKCS#8 DER for disposable test signing only
   keys: hatchet-keyset               # Hatchet's Tink keysets, made by the pinned hatchet-admin image (docker):
                                     # {gen.keys.master}, {gen.keys.private}, {gen.keys.public}, {gen.keys.cookies}
 

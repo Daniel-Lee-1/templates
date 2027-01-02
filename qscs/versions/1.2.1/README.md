@@ -133,7 +133,7 @@ For outage protection, open each search URL with the origin online after upgradi
 
 ### Publisher access
 
-To manage InstantAuth readers from your backend, enable the signed API on the same HTTPS frontend. It defaults to off. For a new site with a known hostname, use these values.
+A publisher is an administrator or application authorised to manage InstantAuth readers. To grant publisher access, enable the signed management API on the same HTTPS frontend. It defaults to off. For a new site with a known hostname, use these values.
 
 ```yaml
 frontend: members.example.com
@@ -143,7 +143,7 @@ managementGrantSecretName: members-publisher
 managementGrantFile: /etc/qscs/customer-grants.json # optional mount path
 ```
 
-1. On the publisher, run `qscsCfgr keygen --key publisher.pem`. Keep the private PEM there. Use the printed Ed25519 public key in the grant.
+1. On the computer or application server you'll use to manage InstantAuth, run `qscsCfgr keygen --key publisher.pem`. Keep the private key file (`publisher.pem`) on that machine. Use only the printed Ed25519 public key in the grant.
 2. Create an **opaque** secret named `members-publisher` with **plain** encoding. Paste the JSON below after replacing the key, hostname and Unix expiry. The chart grants the workload read access to this secret only. Keep it mounted while using the grant.
 
 ```json
@@ -160,7 +160,7 @@ managementGrantFile: /etc/qscs/customer-grants.json # optional mount path
 }
 ```
 
-3. Once the domain routes to QSCS, run these commands on the publisher. The client prompts for the new reader's password.
+3. Once the domain routes to QSCS, run these commands on the same machine, in the directory containing `publisher.pem`. The client prompts for the new reader's password.
 
 ```sh
 qscsCfgr connect --audience members.example.com --key publisher.pem --profile members.json
